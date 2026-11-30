@@ -13,32 +13,32 @@ const SYSTEM_INSTRUCTION = [
 ].join(" ");
 
 const fields = {
-  status: { type: "STRING", enum: ["answered", "re_aim_needed"] },
-  spoken_response: { type: "STRING" },
+  status: { type: "string", enum: ["answered", "re_aim_needed"] },
+  spoken_response: { type: "string" },
   observations: {
-    type: "ARRAY",
+    type: "array",
     items: {
-      type: "OBJECT",
-      properties: { content: { type: "STRING" } },
+      type: "object",
+      properties: { content: { type: "string" } },
       required: ["content"]
     }
   },
   inferences: {
-    type: "ARRAY",
+    type: "array",
     items: {
-      type: "OBJECT",
-      properties: { claim: { type: "STRING" } },
+      type: "object",
+      properties: { claim: { type: "string" } },
       required: ["claim"]
     }
   },
   unknowns: {
-    type: "ARRAY",
+    type: "array",
     items: {
-      type: "OBJECT",
+      type: "object",
       properties: {
-        region: { type: "STRING" },
-        incomplete_coverage_reason: { type: "STRING" },
-        blocks_safe_answer: { type: "BOOLEAN" }
+        region: { type: "string" },
+        incomplete_coverage_reason: { type: "string" },
+        blocks_safe_answer: { type: "boolean" }
       },
       required: ["region", "incomplete_coverage_reason", "blocks_safe_answer"]
     }
@@ -111,33 +111,36 @@ export default {
     if (!validInput(input)) return reply(400, { error: "Invalid frame, question, language or history." });
 
     const { mimeType, image, question, language, history = [] } = input;
-    const model = encodeURIComponent(process.env.GEMINI_MODEL || "gemini-3.5-flash-lite");
-    const url = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
     try {
-      const response = await fetch(url, {
+      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+          "Api-Revision": "2026-05-20"
+        },
         signal: AbortSignal.timeout(18_000),
         body: JSON.stringify({
-          systemInstruction: { parts: [{ text: SYSTEM_INSTRUCTION }] },
-          contents: [{
-            role: "user",
-            parts: [
-              { inlineData: { mimeType, data: image } },
-              { text: JSON.stringify({ language, question, history }) }
-            ]
-          }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema: { type: "OBJECT", properties: fields, required: Object.keys(fields) }
+          model: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
+          store: false,
+          system_instruction: SYSTEM_INSTRUCTION,
+          input: [
+            { type: "text", text: JSON.stringify({ language, question, history }) },
+            { type: "image", mime_type: mimeType, data: image }
+          ],
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: { type: "object", properties: fields, required: Object.keys(fields) }
           }
         })
       });
       if (response.status === 429) return reply(503, { error: "Live analysis is busy. Please try again." });
       if (!response.ok) return reply(502, { error: "Live analysis is temporarily unavailable." });
       const result = await response.json();
-      const parts = result.candidates?.[0]?.content?.parts || [];
-      const analysis = JSON.parse(parts.filter(part => !part.thought).map(part => part.text || "").join(""));
+      const output = (result.steps || []).findLast(step => step.type === "model_output");
+      const text = (output?.content || []).filter(part => part.type === "text").map(part => part.text).join("");
+      const analysis = JSON.parse(text);
       if (!validAnalysis(analysis)) return reply(502, { error: "The image could not be analyzed." });
       if (analysis.status === "re_aim_needed" || analysis.unknowns.some(item => item.blocks_safe_answer)) {
         analysis.status = "re_aim_needed";
