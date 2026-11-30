@@ -4,6 +4,7 @@ import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.database.sqlite.SQLiteException;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
 import android.os.Bundle;
@@ -14,11 +15,14 @@ import android.text.method.ScrollingMovementMethod;
 import android.util.Size;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -81,7 +85,7 @@ public class MainActivity extends AppCompatActivity {
                     announce("No question was heard. Tap Speak to try again.");
                     return;
                 }
-                analyze(words.get(0), this.speechLanguage, false);
+                acceptQuestion(words.get(0), this.speechLanguage);
             });
 
     private PreviewView preview;
@@ -98,6 +102,12 @@ public class MainActivity extends AppCompatActivity {
     private View home;
     private View cameraScreen;
     private TextView homeMessage;
+    private TextView welcomeTitle;
+    private View nameSetup;
+    private EditText nameInput;
+    private Button changeNameButton;
+    private Button clearQuestionsButton;
+    private String userName = "";
     private ProcessCameraProvider cameraProvider;
     private Preview cameraPreview;
     private ImageCapture capture;
@@ -142,6 +152,20 @@ public class MainActivity extends AppCompatActivity {
         home = findViewById(R.id.welcome_screen);
         cameraScreen = findViewById(R.id.camera_screen);
         homeMessage = findViewById(R.id.welcome_message);
+        welcomeTitle = findViewById(R.id.welcome_title);
+        nameSetup = findViewById(R.id.name_setup);
+        nameInput = findViewById(R.id.user_name);
+        changeNameButton = findViewById(R.id.change_name);
+        clearQuestionsButton = findViewById(R.id.clear_questions);
+        setupProfile();
+        HistoryCleanupJob.schedule(this);
+        worker.execute(() -> {
+            try (QuestionHistory saved = new QuestionHistory(getApplicationContext())) {
+                saved.removeExpired();
+            } catch (SQLiteException error) {
+                showStorageMessage(R.string.history_unavailable);
+            }
+        });
 
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, LANGUAGE_NAMES);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -176,6 +200,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void enableCamera() {
+        if (userName.isEmpty()) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
             startCamera();
         } else {
@@ -241,6 +266,84 @@ public class MainActivity extends AppCompatActivity {
         homeMessage.setText(message);
     }
 
+    private void setupProfile() {
+        userName = getPreferences(MODE_PRIVATE).getString("user_name", "");
+        updateProfile();
+        findViewById(R.id.save_name).setOnClickListener(view -> saveName());
+        nameInput.setOnEditorActionListener((view, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            saveName();
+            return true;
+        });
+        changeNameButton.setOnClickListener(view -> {
+            nameInput.setText(userName);
+            nameSetup.setVisibility(View.VISIBLE);
+            changeNameButton.setVisibility(View.GONE);
+            nameInput.requestFocus();
+            nameInput.selectAll();
+        });
+        clearQuestionsButton.setOnClickListener(view -> new AlertDialog.Builder(this)
+                .setTitle(R.string.clear_questions)
+                .setMessage(R.string.clear_questions_confirmation)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.clear_questions, (dialog, button) -> clearSavedQuestions())
+                .show());
+    }
+
+    private void saveName() {
+        String name = nameInput.getText().toString().trim();
+        if (name.isEmpty()) {
+            nameInput.setError(getString(R.string.name_required));
+            return;
+        }
+        userName = name;
+        getPreferences(MODE_PRIVATE).edit().putString("user_name", userName).apply();
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(nameInput.getWindowToken(), 0);
+        updateProfile();
+        updateControls();
+        cameraButton.requestFocus();
+    }
+
+    private void updateProfile() {
+        boolean hasName = !userName.isEmpty();
+        nameSetup.setVisibility(hasName ? View.GONE : View.VISIBLE);
+        changeNameButton.setVisibility(hasName ? View.VISIBLE : View.GONE);
+        clearQuestionsButton.setVisibility(hasName ? View.VISIBLE : View.GONE);
+        welcomeTitle.setText(hasName ? getString(R.string.welcome_named, userName) : getString(R.string.welcome_title));
+    }
+
+    private void acceptQuestion(String question, String tag) {
+        String text = question.trim();
+        if (text.isEmpty()) return;
+        long createdAt = System.currentTimeMillis();
+        worker.execute(() -> {
+            try (QuestionHistory saved = new QuestionHistory(getApplicationContext())) {
+                saved.record(text, createdAt);
+            } catch (SQLiteException error) {
+                showStorageMessage(R.string.question_save_failed);
+            }
+        });
+        analyze(text, tag, false);
+    }
+
+    private void clearSavedQuestions() {
+        worker.execute(() -> {
+            try (QuestionHistory saved = new QuestionHistory(getApplicationContext())) {
+                saved.clearQuestions();
+                showStorageMessage(R.string.questions_cleared);
+            } catch (SQLiteException error) {
+                showStorageMessage(R.string.questions_clear_failed);
+            }
+        });
+    }
+
+    private void showStorageMessage(int message) {
+        runOnUiThread(() -> {
+            if (!isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+        });
+    }
+
     private void listen() {
         if (capture == null || listening || busy) return;
         if (ttsReady) tts.stop();
@@ -270,8 +373,7 @@ public class MainActivity extends AppCompatActivity {
                 .setView(input)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Ask", (dialog, button) -> {
-                    String question = input.getText().toString().trim();
-                    if (!question.isEmpty()) analyze(question, selectedLanguage(), false);
+                    acceptQuestion(input.getText().toString(), selectedLanguage());
                 })
                 .show();
     }
@@ -390,7 +492,7 @@ public class MainActivity extends AppCompatActivity {
         if (isDestroyed()) return;
         busy = false;
         status.setText(label);
-        answer.setText(message);
+        answer.setText(personalize(message));
         answer.scrollTo(0, 0);
         lastAnswer = message;
         lastAnswerLanguage = tag;
@@ -399,7 +501,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void announce(String message) {
-        status.setText(message);
+        status.setText(personalize(message));
         speak(message, "en-IN");
     }
 
@@ -409,10 +511,15 @@ public class MainActivity extends AppCompatActivity {
 
     private void speak(String text, String tag) {
         if (!ttsReady || text.isEmpty()) return;
+        String spoken = personalize(text);
         Locale locale = "auto".equals(tag) ? Locale.getDefault() : Locale.forLanguageTag(tag);
         if (tts.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) tts.setLanguage(Locale.forLanguageTag("en-IN"));
-        tts.speak(text.substring(0, Math.min(text.length(), TextToSpeech.getMaxSpeechInputLength())),
+        tts.speak(spoken.substring(0, Math.min(spoken.length(), TextToSpeech.getMaxSpeechInputLength())),
                 TextToSpeech.QUEUE_FLUSH, null, "drishtiflow-answer");
+    }
+
+    private String personalize(String text) {
+        return userName.isEmpty() ? text : getString(R.string.personalized_answer, userName, text);
     }
 
     private void updateControls() {
@@ -424,7 +531,7 @@ public class MainActivity extends AppCompatActivity {
         typeButton.setEnabled(ready);
         language.setEnabled(!busy && !listening);
         repeatButton.setEnabled(!busy && !listening && !lastAnswer.isEmpty());
-        cameraButton.setEnabled(!startingCamera);
+        cameraButton.setEnabled(!startingCamera && !userName.isEmpty());
         closeCameraButton.setEnabled(ready);
     }
 

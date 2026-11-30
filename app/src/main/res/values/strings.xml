@@ -11,6 +11,19 @@
     <string name="type_question">Type a question</string>
     <string name="repeat_answer">Repeat answer</string>
     <string name="speech_language">Speech language</string>
+    <string name="name_hint">Your name</string>
+    <string name="save_name">Save name</string>
+    <string name="change_name">Change name</string>
+    <string name="name_required">Enter the name you want the app to use.</string>
+    <string name="welcome_named">Ready, %1$s?</string>
+    <string name="personalized_answer">%1$s, %2$s</string>
+    <string name="history_notice">Saved questions stay on this phone for seven days. Online analysis sends the current question, recent context, and a camera frame to Gemini.</string>
+    <string name="clear_questions">Clear saved questions</string>
+    <string name="clear_questions_confirmation">Delete the spoken and typed questions saved on this phone?</string>
+    <string name="questions_cleared">Saved questions cleared.</string>
+    <string name="questions_clear_failed">Couldn’t clear saved questions. Try again.</string>
+    <string name="question_save_failed">This question couldn’t be saved on this phone.</string>
+    <string name="history_unavailable">Local question history is unavailable.</string>
     <string name="describe">Describe</string>
     <string name="try_again">Try again</string>
 </resources>
