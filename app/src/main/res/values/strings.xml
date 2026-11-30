@@ -26,6 +26,8 @@
     <string name="save_settings">Save settings</string>
     <string name="open_calendar">Open calendar</string>
     <string name="local_weather">Local weather</string>
+    <string name="who_is_there">Who’s there?</string>
+    <string name="people_question">Describe the people in front of my camera and tell me what they are doing. If nobody is visible, tell me that.</string>
     <string name="weather_source">Local weather data by Open-Meteo</string>
     <string name="describe">Describe</string>
     <string name="try_again">Try again</string>

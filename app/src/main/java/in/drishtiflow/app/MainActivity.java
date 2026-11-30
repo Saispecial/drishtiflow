@@ -120,6 +120,7 @@ public class MainActivity extends AppCompatActivity {
     private Spinner settingsGender;
     private Spinner settingsTheme;
     private Button weatherButton;
+    private Button peopleButton;
     private String weatherQuestion;
     private String weatherLanguage;
     private WeatherLocation locationLookup;
@@ -177,6 +178,7 @@ public class MainActivity extends AppCompatActivity {
         settingsGender = findViewById(R.id.settings_gender);
         settingsTheme = findViewById(R.id.settings_theme);
         weatherButton = findViewById(R.id.local_weather);
+        peopleButton = findViewById(R.id.who_is_there);
         setupProfile();
         JobScheduler scheduler = getSystemService(JobScheduler.class);
         if (scheduler != null) scheduler.cancel(1040);
@@ -196,6 +198,7 @@ public class MainActivity extends AppCompatActivity {
                 retryQuestion == null ? selectedLanguage() : retryLanguage));
         readButton.setOnClickListener(view -> analyze("", selectedLanguage(), true, null));
         weatherButton.setOnClickListener(view -> requestWeather("What is the local weather today? Tell me what you can see in the sky.", selectedLanguage()));
+        peopleButton.setOnClickListener(view -> acceptQuestion(getString(R.string.people_question), selectedLanguage()));
         typeButton.setOnClickListener(view -> openQuestionInput());
         repeatButton.setOnClickListener(view -> speak(lastAnswer, lastAnswerLanguage));
         cameraButton.setOnClickListener(view -> enableCamera());
@@ -628,6 +631,7 @@ public class MainActivity extends AppCompatActivity {
         readButton.setEnabled(ready);
         typeButton.setEnabled(ready);
         weatherButton.setEnabled(ready);
+        peopleButton.setEnabled(ready);
         language.setEnabled(!busy && !listening);
         repeatButton.setEnabled(!busy && !listening && !lastAnswer.isEmpty());
         cameraButton.setEnabled(!startingCamera && !userName.isEmpty());

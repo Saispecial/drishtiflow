@@ -246,13 +246,28 @@
                         android:text="@string/repeat_answer" />
                 </LinearLayout>
 
-                <Button
-                    android:id="@+id/local_weather"
-                    style="@style/DrishtiButton"
+                <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="@string/local_weather" />
+                    android:orientation="horizontal">
+                    <Button
+                        android:id="@+id/who_is_there"
+                        style="@style/DrishtiButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginEnd="4dp"
+                        android:text="@string/who_is_there" />
+                    <Button
+                        android:id="@+id/local_weather"
+                        style="@style/DrishtiButton"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:layout_marginStart="4dp"
+                        android:text="@string/local_weather" />
+                </LinearLayout>
 
                 <TextView
                     android:layout_width="match_parent"
