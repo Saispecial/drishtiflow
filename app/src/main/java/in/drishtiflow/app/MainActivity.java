@@ -2,10 +2,16 @@ package in.drishtiflow.app;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.net.Uri;
 import android.os.Bundle;
+import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
+import android.util.Base64;
 import android.view.KeyEvent;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
@@ -18,10 +24,19 @@ import android.webkit.WebViewClient;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.webkit.WebViewAssetLoader;
+
+import com.google.mlkit.vision.common.InputImage;
+import com.google.mlkit.vision.text.TextRecognition;
+import com.google.mlkit.vision.text.TextRecognizer;
+import com.google.mlkit.vision.text.devanagari.DevanagariTextRecognizerOptions;
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -36,6 +51,18 @@ public class MainActivity extends AppCompatActivity {
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private PermissionRequest pendingPermissionRequest;
+    private boolean recognizingSpeech;
+    private final TextRecognizer latinReader = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS);
+    private final TextRecognizer devanagariReader = TextRecognition.getClient(
+            new DevanagariTextRecognizerOptions.Builder().build());
+    private final ActivityResultLauncher<Intent> speechInput = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                recognizingSpeech = false;
+                Intent data = result.getData();
+                List<String> words = result.getResultCode() == RESULT_OK && data != null
+                        ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+                notifyWeb("onDrishtiSpeech", words == null || words.isEmpty() ? "" : words.get(0));
+            });
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -86,7 +113,61 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.addJavascriptInterface(new NativeTtsBridge(), "AndroidTts");
+        webView.addJavascriptInterface(new NativeInputBridge(), "AndroidInput");
         webView.loadUrl(START_PAGE);
+    }
+
+    private void notifyWeb(String callback, String value) {
+        if (!isDestroyed() && webView != null) {
+            webView.evaluateJavascript("window." + callback + "?.(" + JSONObject.quote(value) + ")", null);
+        }
+    }
+
+    private class NativeInputBridge {
+        @JavascriptInterface
+        public void listen(String language) {
+            runOnUiThread(() -> {
+                if (isDestroyed() || recognizingSpeech) return;
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+                if (language != null && language.matches("(en|hi|mr|te|ta|gu)-IN")) {
+                    intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, language);
+                }
+                try {
+                    recognizingSpeech = true;
+                    speechInput.launch(intent);
+                } catch (ActivityNotFoundException exception) {
+                    recognizingSpeech = false;
+                    notifyWeb("onDrishtiSpeechUnavailable", "");
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void readText(String image, String language, int requestId) {
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                Bitmap bitmap = null;
+                try {
+                    if (image != null && image.length() <= 512_000) {
+                        byte[] bytes = Base64.decode(image, Base64.DEFAULT);
+                        bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    }
+                } catch (IllegalArgumentException ignored) {
+                    // Report unreadable input to the same callback used by OCR.
+                }
+                if (bitmap == null) {
+                    notifyWeb("onDrishtiOcr", requestId + ":");
+                    return;
+                }
+                TextRecognizer reader = "hi-IN".equals(language) || "mr-IN".equals(language)
+                        ? devanagariReader : latinReader;
+                reader.process(InputImage.fromBitmap(bitmap, 0))
+                        .addOnSuccessListener(text -> notifyWeb("onDrishtiOcr", requestId + ":" + text.getText()))
+                        .addOnFailureListener(error -> notifyWeb("onDrishtiOcr", requestId + ":"));
+            });
+        }
     }
 
     private void handleWebPermissionRequest(PermissionRequest request) {
@@ -169,6 +250,8 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        latinReader.close();
+        devanagariReader.close();
         if (tts != null) {
             tts.stop();
             tts.shutdown();

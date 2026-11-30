@@ -168,7 +168,7 @@
     </section>
 
     <div class="controls">
-      <button id="primaryBtn" type="button" class="giant-btn">Tap to Ask (Space / Volume)</button>
+      <button id="primaryBtn" type="button" class="giant-btn">Speak (Space / Volume)</button>
       <div class="row-2">
         <button id="repeatBtn" type="button" class="btn btn-outline-cyan" disabled>Repeat Slowly (0.8×)</button>
         <button id="resetBtn" type="button" class="btn">Reset (0/4)</button>
@@ -179,12 +179,12 @@
   <aside id="drawer" class="drawer hidden" aria-label="Demo scenarios and evidence inspector">
     <div class="card">
       <h2>Connectivity &amp; Language</h2>
-      <button id="airplaneBtn" type="button" class="btn btn-green" style="width:100%">Online (Simulate Airplane Mode)</button>
+      <button id="airplaneBtn" type="button" class="btn btn-green" style="width:100%">Use Offline Reading</button>
 
       <label class="field">
         Language Profile
         <select id="langSelect">
-          <option value="auto">Auto / Code-Mixed (Hinglish / Tenglish)</option>
+          <option value="auto">Automatic (device speech language)</option>
           <option value="te-IN">Telugu — తెలుగు</option>
           <option value="hi-IN">Hindi — हिन्दी</option>
           <option value="ta-IN">Tamil — தமிழ்</option>
@@ -194,14 +194,6 @@
         </select>
       </label>
 
-      <label class="field">
-        DrishtiFlow backend URL
-        <input id="backendUrlInput" type="url" value="https://drishtiflow-backend.vercel.app" autocomplete="url" />
-      </label>
-      <label class="field">
-        DrishtiFlow access code
-        <input id="accessCodeInput" type="password" autocomplete="off" />
-      </label>
       <p class="answer-meta">Live analysis sends the current camera frame and question to Gemini.</p>
 
       <div style="display:flex;gap:8px;margin-top:8px;">
@@ -227,6 +219,7 @@
   const MAX_WORDS = 15;
   const MAX_TURNS = 4;
   const IDLE_RESET_MS = 60000;
+  const ANALYZE_URL = "https://drishtiflow-backend.vercel.app/api/analyze";
 
   const SCENARIOS = [
     { id: "appliance_washer", title: "1. Appliance Display", sub: "Washing machine panel (40°C / Quick Wash / 28 min)", q: "Washing machine em setting lo undi?", fq: "How many minutes left?", lang: "te-IN" },
@@ -246,6 +239,7 @@
     turns: [],
     pendingQuestion: null,
     runningTurn: false,
+    listening: false,
     lastActivityMs: Date.now(),
     lastResponse: null
   };
@@ -268,8 +262,6 @@
     resetBtn: document.getElementById("resetBtn"),
     airplaneBtn: document.getElementById("airplaneBtn"),
     langSelect: document.getElementById("langSelect"),
-    backendUrlInput: document.getElementById("backendUrlInput"),
-    accessCodeInput: document.getElementById("accessCodeInput"),
     customQueryInput: document.getElementById("customQueryInput"),
     askCustomBtn: document.getElementById("askCustomBtn"),
     scenarioList: document.getElementById("scenarioList"),
@@ -278,12 +270,8 @@
 
   try {
     localStorage.removeItem("drishti_gemini_key");
-    els.backendUrlInput.value = localStorage.getItem("drishti_backend_url") || els.backendUrlInput.defaultValue;
+    localStorage.removeItem("drishti_backend_url");
   } catch (_) {}
-
-  els.backendUrlInput.addEventListener("change", () => {
-    try { localStorage.setItem("drishti_backend_url", els.backendUrlInput.value.trim()); } catch (_) {}
-  });
 
   function capWords(text) {
     let s = String(text || "").replace(/\s+/g, " ").trim()
@@ -401,7 +389,7 @@
 
   // FIXED LIVE CAMERA: visible <video> BEFORE play() + fallback constraint + explicit error banner
   async function toggleLiveCamera() {
-    if (state.runningTurn) return;
+    if (state.runningTurn || state.listening) return;
     showNotice("");
     if (state.liveCameraOn) {
       if (state.liveStream) {
@@ -414,6 +402,7 @@
       state.liveCameraOn = false;
       state.turns = [];
       state.pendingQuestion = null;
+      updatePrimaryButton();
       els.liveCamBtn.textContent = "Enable Live Camera";
       els.liveCamBtn.setAttribute("aria-pressed", "false");
       drawScenario(state.scenarioId);
@@ -447,6 +436,7 @@
 
       state.turns = [];
       state.pendingQuestion = null;
+      updatePrimaryButton();
       els.liveCamBtn.textContent = "Live Camera ON";
       els.liveCamBtn.setAttribute("aria-pressed", "true");
       announce("Live camera enabled. Point your phone and tap the yellow button.");
@@ -486,31 +476,24 @@
   }
 
   async function analyzeLiveFrame(frame, question, lang, history) {
-    let backendUrl;
-    try {
-      backendUrl = new URL(els.backendUrlInput.value.trim());
-      if (backendUrl.protocol !== "https:" || backendUrl.username || backendUrl.password ||
-          backendUrl.pathname !== "/" || backendUrl.search || backendUrl.hash) throw new Error();
-    } catch (_) {
-      throw new Error("Set the HTTPS backend URL in Demo & Evidence.");
-    }
-    const accessCode = els.accessCodeInput.value.trim();
-    if (!accessCode) throw new Error("Enter the DrishtiFlow access code in Demo & Evidence.");
-
     const start = Date.now();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 22_000);
     let data;
     try {
-      const res = await fetch(new URL("/api/analyze", backendUrl), {
+      const res = await fetch(ANALYZE_URL, {
         method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: "Bearer " + accessCode },
+        headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         redirect: "error",
         body: JSON.stringify({ mimeType: frame.mimeType, image: frame.base64, question, language: lang, history })
       });
+      if (!res.ok) {
+        const error = new Error(res.status === 429 ? "Too many questions. Please try again in a minute." : "Online analysis is temporarily unavailable.");
+        error.offlineFallback = res.status >= 500;
+        throw error;
+      }
       data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Live analysis is temporarily unavailable.");
     } finally {
       clearTimeout(timeout);
     }
@@ -527,6 +510,40 @@
     };
   }
 
+  let ocrRequestId = 0;
+  let ocrReply;
+  window.onDrishtiOcr = message => {
+    const divider = message.indexOf(":");
+    if (Number(message.slice(0, divider)) === ocrRequestId) ocrReply?.(message.slice(divider + 1));
+  };
+
+  async function readOfflineFrame(frame, language) {
+    if (!window.AndroidInput) throw new Error("Offline camera reading is available in the Android app.");
+    const start = Date.now();
+    const requestId = ++ocrRequestId;
+    const text = await new Promise(resolve => {
+      const timer = setTimeout(() => finish(""), 8000);
+      function finish(value) {
+        clearTimeout(timer);
+        ocrReply = null;
+        resolve(value.trim());
+      }
+      ocrReply = finish;
+      window.AndroidInput.readText(frame.base64, language, requestId);
+    });
+    return {
+      parent_evidence_id: makeId("ev_ocr"),
+      status: "offline_fallback",
+      spoken_response: text.slice(0, 500) || "No readable text. Hold steady and move closer.",
+      provider_mode: "offline OCR",
+      frame_kb: frame.kb,
+      latency_ms: Date.now() - start,
+      observations: text ? [{ content: text.slice(0, 500) }] : [],
+      inferences: [],
+      unknowns: []
+    };
+  }
+
   function runSimulatedOrOffline(frame, question, lang, offline) {
     const start = Date.now();
     if (offline) {
@@ -540,12 +557,12 @@
         return {
           parent_evidence_id: makeId("ev_off"),
           status: "offline_fallback",
-          spoken_response: state.liveCameraOn ? "Live text reading requires an internet connection." : "Text unclear offline. Hold steady in better light.",
+          spoken_response: "Text unclear offline. Hold steady in better light.",
           provider_mode: "offline",
           frame_kb: frame.kb,
           latency_ms: Math.max(8, Date.now() - start),
           observations: [], inferences: [],
-          unknowns: [{ region: "printed_text", incomplete_coverage_reason: state.liveCameraOn ? "offline_ocr_unavailable" : "ocr_unreadable", blocks_safe_answer: true }]
+          unknowns: [{ region: "printed_text", incomplete_coverage_reason: "ocr_unreadable", blocks_safe_answer: true }]
         };
       }
       return {
@@ -629,7 +646,7 @@
   }
 
   async function runTurn(question, overrideScenario, overrideLang) {
-    if (state.runningTurn) return;
+    if (state.runningTurn || state.listening) return;
     if (overrideScenario && state.liveCameraOn) {
       showNotice("Turn off the live camera to use a demo scenario.");
       return;
@@ -651,13 +668,7 @@
     const offlineNow = state.simulatedOffline || !navigator.onLine;
     const activeQ = (question || "").trim() || state.pendingQuestion ||
       (state.liveCameraOn ? "" : (SCENARIOS.find(s => s.id === state.scenarioId) || SCENARIOS[0]).q);
-    if (!activeQ && !offlineNow) {
-      const message = "Open Demo & Evidence and type a question.";
-      showNotice(message);
-      announce(message);
-      speak(message, state.language, 1.0);
-      return;
-    }
+    if (!activeQ && !offlineNow) return;
 
     state.runningTurn = true;
     const language = state.language;
@@ -667,9 +678,19 @@
     let result;
     try {
       const frame = captureFrame512();
-      result = state.liveCameraOn && !offlineNow
-        ? await analyzeLiveFrame(frame, activeQ, language, state.turns)
-        : runSimulatedOrOffline(frame, activeQ, language, offlineNow);
+      if (!state.liveCameraOn) {
+        result = runSimulatedOrOffline(frame, activeQ, language, offlineNow);
+      } else if (offlineNow) {
+        result = await readOfflineFrame(frame, language);
+      } else {
+        try {
+          result = await analyzeLiveFrame(frame, activeQ.slice(0, 500), language, state.turns);
+        } catch (error) {
+          if (!window.AndroidInput || !(error.offlineFallback || error instanceof TypeError || error.name === "AbortError")) throw error;
+          showNotice("Online analysis is unavailable. Reading visible text on this device.");
+          result = await readOfflineFrame(frame, language);
+        }
+      }
     } catch (error) {
       const message = error.name === "AbortError" ? "Live analysis timed out. Please try again." :
         error instanceof TypeError || error instanceof SyntaxError ? "Could not reach the DrishtiFlow backend." : error.message;
@@ -684,8 +705,8 @@
 
     state.lastResponse = result;
     state.lastActivityMs = Date.now();
-    if (activeQ && (!state.liveCameraOn || !offlineNow)) {
-      state.turns = [...state.turns, { q: activeQ, a: result.spoken_response }].slice(-MAX_TURNS);
+    if (activeQ && result.status !== "offline_fallback") {
+      state.turns = [...state.turns, { q: activeQ.slice(0, 500), a: result.spoken_response }].slice(-MAX_TURNS);
     }
     state.pendingQuestion = result.status === "re_aim_needed" ? activeQ : null;
 
@@ -693,7 +714,7 @@
     els.answerMeta.textContent = result.provider_mode.toUpperCase() + " • " + result.latency_ms + " ms • " + result.frame_kb + " KB • Turn " + state.turns.length + "/4";
     els.repeatBtn.disabled = false;
     els.resetBtn.textContent = "Reset (" + state.turns.length + "/4)";
-    els.primaryBtn.textContent = state.pendingQuestion ? "Re-Aim & Capture Again" : "Tap to Ask (Space / Volume)";
+    updatePrimaryButton();
 
     if (result.status === "re_aim_needed") {
       setPhase("re_aim_needed", "Re-aim Needed");
@@ -736,7 +757,46 @@
     const open = els.drawer.classList.toggle("hidden") === false;
     els.drawerBtn.setAttribute("aria-expanded", String(open));
   };
-  els.primaryBtn.onclick = () => runTurn(els.customQueryInput.value);
+  function updatePrimaryButton() {
+    const offline = state.simulatedOffline || !navigator.onLine;
+    els.primaryBtn.textContent = state.liveCameraOn && offline ? "Read Text" :
+      state.pendingQuestion ? "Re-Aim & Capture Again" : "Speak (Space / Volume)";
+  }
+
+  function speechUnavailable(message) {
+    state.listening = false;
+    setPhase("idle", "Ready");
+    showNotice(message);
+    announce(message);
+    speak(message, state.language, 1.0);
+  }
+
+  window.onDrishtiSpeech = question => {
+    if (!state.listening) return;
+    state.listening = false;
+    if (question.trim()) runTurn(question);
+    else speechUnavailable("No speech was heard. Tap Speak to try again.");
+  };
+  window.onDrishtiSpeechUnavailable = () => speechUnavailable(
+    "Speech recognition is unavailable on this device. You can type a question in Demo & Evidence.");
+
+  function askFromPrimary() {
+    if (state.runningTurn || state.listening) return;
+    if (!state.liveCameraOn || state.simulatedOffline || !navigator.onLine || state.pendingQuestion) {
+      runTurn();
+      return;
+    }
+    if (!window.AndroidInput) {
+      window.onDrishtiSpeechUnavailable();
+      return;
+    }
+    cancelSpeech();
+    state.listening = true;
+    setPhase("listening", "Listening");
+    window.AndroidInput.listen(state.language);
+  }
+
+  els.primaryBtn.onclick = askFromPrimary;
   els.askCustomBtn.onclick = () => { if (els.customQueryInput.value.trim()) runTurn(els.customQueryInput.value); };
   els.repeatBtn.onclick = () => {
     if (state.lastResponse) speak(state.lastResponse.spoken_response, state.language, 0.8);
@@ -745,6 +805,7 @@
     if (state.runningTurn) return;
     cancelSpeech();
     state.turns = []; state.pendingQuestion = null; state.lastResponse = null;
+    updatePrimaryButton();
     els.answerText.textContent = "Tap below or press Volume to ask.";
     els.resetBtn.textContent = "Reset (0/4)";
     els.repeatBtn.disabled = true;
@@ -753,22 +814,25 @@
   };
   els.langSelect.onchange = () => { state.language = els.langSelect.value; };
   els.airplaneBtn.onclick = () => {
-    if (state.runningTurn) return;
+    if (state.runningTurn || state.listening) return;
     state.simulatedOffline = !state.simulatedOffline;
     els.airplaneBtn.className = "btn " + (state.simulatedOffline ? "btn-red" : "btn-green");
-    els.airplaneBtn.textContent = state.simulatedOffline ? "Airplane Mode ON (Offline)" : "Online (Simulate Airplane Mode)";
+    els.airplaneBtn.textContent = state.simulatedOffline ? "Use Online Analysis" : "Use Offline Reading";
+    updatePrimaryButton();
     els.subStatus.textContent = state.simulatedOffline ? "Offline Mode" : "Voice-First Visual Assistant";
     setPhase(state.simulatedOffline ? "offline" : "idle", state.simulatedOffline ? "Offline Mode" : "Idle — Tap to Ask");
     if (state.simulatedOffline) playEarcon("offline_switched");
   };
 
   // Hardware triggers (Space + Android VolumeUp/VolumeDown/MediaPlayPause)
-  window.__drishtiHardwareTrigger = () => runTurn(els.customQueryInput.value);
+  window.__drishtiHardwareTrigger = askFromPrimary;
+  window.addEventListener("online", updatePrimaryButton);
+  window.addEventListener("offline", updatePrimaryButton);
   window.addEventListener("keydown", (e) => {
     if (e.target && /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
     if (e.key === " " || e.key === "VolumeUp" || e.key === "VolumeDown" || e.key === "MediaPlayPause") {
       e.preventDefault();
-      runTurn(els.customQueryInput.value);
+      askFromPrimary();
     }
   });
 

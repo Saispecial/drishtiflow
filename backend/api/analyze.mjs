@@ -1,5 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
-
 const APP_ORIGIN = "https://appassets.androidplatform.net";
 const IMAGE_TYPES = new Set(["image/webp", "image/jpeg"]);
 const LANGUAGES = new Set(["auto", "te-IN", "hi-IN", "ta-IN", "mr-IN", "gu-IN", "en-IN"]);
@@ -47,12 +45,6 @@ const fields = {
   }
 };
 
-function matchesAccessCode(given, expected) {
-  const supplied = Buffer.from(given || "");
-  const configured = Buffer.from(expected);
-  return supplied.length === configured.length && timingSafeEqual(supplied, configured);
-}
-
 function shortText(value, maxLength) {
   return typeof value === "string" && value.trim().length > 0 && value.length <= maxLength;
 }
@@ -91,7 +83,7 @@ export default {
     if (origin === APP_ORIGIN) {
       headers["Access-Control-Allow-Origin"] = APP_ORIGIN;
       headers["Access-Control-Allow-Methods"] = "POST, OPTIONS";
-      headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type";
+      headers["Access-Control-Allow-Headers"] = "Content-Type";
     }
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
     if (request.method !== "POST") {
@@ -100,11 +92,7 @@ export default {
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    const accessCode = process.env.DRISHTIFLOW_ACCESS_CODE;
-    if (!apiKey || !accessCode) return reply(503, { error: "Live analysis is not configured." });
-    if (!matchesAccessCode(request.headers.get("authorization"), "Bearer " + accessCode)) {
-      return reply(401, { error: "Check the DrishtiFlow access code." });
-    }
+    if (!apiKey) return reply(503, { error: "Live analysis is not configured." });
 
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
       return reply(415, { error: "Send the request as JSON." });
