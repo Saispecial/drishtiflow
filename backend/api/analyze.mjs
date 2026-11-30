@@ -1,6 +1,6 @@
 const APP_ORIGIN = "https://appassets.androidplatform.net";
 const IMAGE_TYPES = new Set(["image/webp", "image/jpeg"]);
-const LANGUAGES = new Set(["auto", "te-IN", "hi-IN", "ta-IN", "mr-IN", "gu-IN", "en-IN"]);
+const LANGUAGES = new Set(["auto", "te-IN", "hi-IN", "ta-IN", "mr-IN", "gu-IN", "en-IN", "ml-IN", "pa-IN"]);
 const MAX_BODY_LENGTH = 530_000;
 const SYSTEM_INSTRUCTION = [
   "You are DrishtiFlow, a visual assistant for blind and low-vision users in India.",
@@ -92,7 +92,7 @@ export default {
     }
 
     const apiKey = process.env.GEMINI_API_KEY;
-    if (!apiKey) return reply(503, { error: "Live analysis is not configured." });
+    if (!apiKey) return reply(503, { error: "Live analysis is not configured.", code: "not_configured" });
 
     if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
       return reply(415, { error: "Send the request as JSON." });

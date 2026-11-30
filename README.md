@@ -1,6 +1,6 @@
 # DrishtiFlow
 
-Android visual-assistance prototype with a live camera preview, spoken questions, offline text reading, and spoken answers. Typed questions and preset demos remain available in Demo & Evidence.
+Native Android visual-assistance app with a CameraX live preview, spoken or typed questions, offline text reading, and spoken answers.
 
 ## Vercel backend
 
@@ -15,8 +15,8 @@ The app sends the current image, transcribed or typed question, language, and up
 
 ## Android build and connection
 
-Use JDK 17, Android SDK 35, and Gradle 8.9 to build `:app:assembleDebug` from the repository root. Configure the SDK location in your local `local.properties`. Gradle packages the root `index.html` into the WebView assets.
+Use JDK 17, Android SDK 35, and Gradle 8.9 to build `:app:assembleDebug` from the repository root. Configure the SDK location in your local `local.properties`. Gradle downloads CameraX and bundles the ML Kit text recognition models.
 
-Install the newly built APK from `app/build/outputs/apk/debug/`. Enable **Live Camera**, point at an object or label, and tap **Speak** to ask a question. Android speech recognition and installed text-to-speech voices determine supported languages. Automatic follow-up listening and code-mixed speech recognition are outside the current implementation.
+Install the newly built APK from `app/build/outputs/apk/debug/` and allow camera access. Point at an object or label and tap **Speak**, **Type a question**, or **Describe**. The app takes a frame after the question and sends the oriented JPEG to the backend. Android speech recognition and installed text-to-speech voices determine which languages work on the device. The picker includes English (India), Hindi, Telugu, Tamil, Gujarati, Marathi, Malayalam, and Punjabi.
 
-Without a network connection, or after choosing **Use Offline Reading**, tap **Read Text** to read the current frame with bundled ML Kit models. Choose Hindi or Marathi for Devanagari. Other profiles use the Latin model. Offline reading transcribes visible text, while online analysis answers questions about the scene.
+Tap **Read Text Offline** to transcribe the current frame with bundled ML Kit models without contacting the backend. Choose Hindi or Marathi for Devanagari. Other profiles use the Latin model.
