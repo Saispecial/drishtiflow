@@ -1,6 +1,7 @@
 package in.drishtiflow.app;
 
 import android.graphics.Bitmap;
+import android.location.Location;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -13,6 +14,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+import java.util.TimeZone;
 
 import javax.net.ssl.HttpsURLConnection;
 
@@ -21,19 +26,26 @@ final class VisionClient {
     private static final int MAX_IMAGE_EDGE = 1280;
     private static final int MAX_JPEG_BYTES = 380_000;
 
-    JSONObject analyze(Bitmap frame, String question, String language, JSONArray context)
+    JSONObject analyze(Bitmap frame, String question, String language, JSONArray context, Location location)
             throws IOException, JSONException {
-        byte[] body = new JSONObject()
+        JSONObject payload = new JSONObject()
                 .put("image", encodeFrame(frame))
                 .put("mimeType", "image/jpeg")
                 .put("question", question)
                 .put("language", language)
                 .put("history", context)
-                .toString().getBytes(StandardCharsets.UTF_8);
+                .put("device_time", new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(new Date()))
+                .put("timezone", TimeZone.getDefault().getID());
+        if (location != null) {
+            payload.put("weather_location", new JSONObject()
+                    .put("latitude", Math.round(location.getLatitude() * 100) / 100.0)
+                    .put("longitude", Math.round(location.getLongitude() * 100) / 100.0));
+        }
+        byte[] body = payload.toString().getBytes(StandardCharsets.UTF_8);
         HttpsURLConnection connection = (HttpsURLConnection) new URL(ANALYZE_URL).openConnection();
         try {
             connection.setConnectTimeout(7000);
-            connection.setReadTimeout(24_000);
+            connection.setReadTimeout(28_000);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestMethod("POST");
             connection.setRequestProperty("Content-Type", "application/json");
@@ -75,6 +87,9 @@ final class VisionClient {
         if (status == 503) {
             try {
                 JSONObject error = new JSONObject(readResponse(connection.getErrorStream()));
+                if ("weather_unavailable".equals(error.optString("code"))) {
+                    return new ServiceException("I couldn't get the current weather report. Try Local weather again shortly.");
+                }
                 if ("not_configured".equals(error.optString("code"))
                         || "Live analysis is not configured.".equals(error.optString("error"))) {
                     return new ServiceException("Gemini isn't configured yet. You can still use Read Text Offline.");

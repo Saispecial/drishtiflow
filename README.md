@@ -21,4 +21,8 @@ Install the newly built APK from `app/build/outputs/apk/debug/`. Tap **Open came
 
 Tap **Read Text Offline** to transcribe the current frame with bundled ML Kit models without contacting the backend. Choose Hindi or Marathi for Devanagari. Other profiles use the Latin model.
 
-On first launch, enter the name the app should use. It stores the name on the device and adds it to displayed and spoken answers. Recognized speech and typed questions are saved as text in private app storage. They expire after seven days and are purged when the app runs or Android executes its scheduled cleanup. **Clear saved questions** deletes them sooner. The app does not save audio or camera frames on the device. Online requests still send the active question, a camera frame, and recent conversation context to Gemini.
+Enter the name the app should use on first launch. **Settings** lets you edit your name, optional age and gender, and the accent color. Settings also displays the device clock and opens the Android calendar and date/time screens. The profile stays on the device and the app adds the name to replies locally.
+
+The app no longer saves question transcripts, recordings, or camera frames. Opening this version deletes the previous release's local question database. Online requests still use the active question, a camera frame, the device clock, and up to four recent turns held in memory.
+
+Ask about local weather or tap **Local weather** while the camera is open. The app requests approximate location for the forecast and sends rounded coordinates only with weather requests. The backend supplies [Open-Meteo](https://open-meteo.com/) conditions and forecasts to Gemini, which can also describe what is visible in the sky. The free Open-Meteo API is intended for non-commercial use.

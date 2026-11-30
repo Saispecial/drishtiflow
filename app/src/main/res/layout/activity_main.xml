@@ -19,6 +19,7 @@
             android:padding="24dp">
 
             <TextView
+                android:id="@+id/home_wordmark"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:accessibilityHeading="true"
@@ -99,31 +100,13 @@
                     android:textColor="@color/text_secondary"
                     android:textSize="16sp" />
 
-                <TextView
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="@string/history_notice"
-                    android:textColor="@color/text_secondary"
-                    android:textSize="14sp" />
-
                 <Button
-                    android:id="@+id/change_name"
+                    android:id="@+id/open_settings"
                     style="@style/DrishtiButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="@string/change_name"
-                    android:visibility="gone" />
-
-                <Button
-                    android:id="@+id/clear_questions"
-                    style="@style/DrishtiButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="@string/clear_questions"
-                    android:visibility="gone" />
+                    android:text="@string/settings" />
             </LinearLayout>
         </LinearLayout>
     </ScrollView>
@@ -263,6 +246,14 @@
                         android:text="@string/repeat_answer" />
                 </LinearLayout>
 
+                <Button
+                    android:id="@+id/local_weather"
+                    style="@style/DrishtiButton"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/local_weather" />
+
                 <TextView
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -281,4 +272,6 @@
             </LinearLayout>
         </ScrollView>
     </LinearLayout>
+
+    <include layout="@layout/profile_settings" />
 </FrameLayout>

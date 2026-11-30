@@ -4,11 +4,16 @@ import android.Manifest;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
-import android.database.sqlite.SQLiteException;
+import android.app.job.JobScheduler;
+import android.content.ContentUris;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.location.Location;
 import android.os.Bundle;
 import android.os.SystemClock;
+import android.provider.CalendarContract;
+import android.provider.Settings;
 import android.speech.RecognizerIntent;
 import android.speech.tts.TextToSpeech;
 import android.text.method.ScrollingMovementMethod;
@@ -22,7 +27,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -65,10 +69,15 @@ public class MainActivity extends AppCompatActivity {
             "auto", "en-IN", "hi-IN", "te-IN", "ta-IN", "gu-IN", "mr-IN", "ml-IN", "pa-IN"
     };
     private static final long CONTEXT_TIMEOUT_MS = 60_000;
+    private static final String[] THEMES = {"Green", "Yellow", "Red", "Cyan"};
+    private static final int[] ACCENTS = {0xFFB9F4D3, 0xFFFFDC76, 0xFFFFA5A5, 0xFFA1EDFF};
+    private static final String[] GENDERS = {"Not specified", "Woman", "Man", "Non-binary", "Prefer not to say"};
 
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final ArrayDeque<JSONObject> history = new ArrayDeque<>();
     private final VisionClient vision = new VisionClient();
+    private final ActivityResultLauncher<String> locationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), allowed -> continueWeather(allowed));
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), allowed -> {
                 if (allowed) startCamera();
@@ -105,8 +114,15 @@ public class MainActivity extends AppCompatActivity {
     private TextView welcomeTitle;
     private View nameSetup;
     private EditText nameInput;
-    private Button changeNameButton;
-    private Button clearQuestionsButton;
+    private View settingsScreen;
+    private EditText settingsName;
+    private EditText settingsAge;
+    private Spinner settingsGender;
+    private Spinner settingsTheme;
+    private Button weatherButton;
+    private String weatherQuestion;
+    private String weatherLanguage;
+    private WeatherLocation locationLookup;
     private String userName = "";
     private ProcessCameraProvider cameraProvider;
     private Preview cameraPreview;
@@ -155,17 +171,16 @@ public class MainActivity extends AppCompatActivity {
         welcomeTitle = findViewById(R.id.welcome_title);
         nameSetup = findViewById(R.id.name_setup);
         nameInput = findViewById(R.id.user_name);
-        changeNameButton = findViewById(R.id.change_name);
-        clearQuestionsButton = findViewById(R.id.clear_questions);
+        settingsScreen = findViewById(R.id.settings_screen);
+        settingsName = findViewById(R.id.settings_name);
+        settingsAge = findViewById(R.id.settings_age);
+        settingsGender = findViewById(R.id.settings_gender);
+        settingsTheme = findViewById(R.id.settings_theme);
+        weatherButton = findViewById(R.id.local_weather);
         setupProfile();
-        HistoryCleanupJob.schedule(this);
-        worker.execute(() -> {
-            try (QuestionHistory saved = new QuestionHistory(getApplicationContext())) {
-                saved.removeExpired();
-            } catch (SQLiteException error) {
-                showStorageMessage(R.string.history_unavailable);
-            }
-        });
+        JobScheduler scheduler = getSystemService(JobScheduler.class);
+        if (scheduler != null) scheduler.cancel(1040);
+        worker.execute(() -> deleteDatabase("question_history.db"));
 
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, LANGUAGE_NAMES);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -176,10 +191,11 @@ public class MainActivity extends AppCompatActivity {
         tts = new TextToSpeech(this, result -> ttsReady = result == TextToSpeech.SUCCESS);
 
         speakButton.setOnClickListener(view -> listen());
-        describeButton.setOnClickListener(view -> analyze(
+        describeButton.setOnClickListener(view -> acceptQuestion(
                 retryQuestion == null ? "Describe what is visible in front of the camera." : retryQuestion,
-                retryQuestion == null ? selectedLanguage() : retryLanguage, false));
-        readButton.setOnClickListener(view -> analyze("", selectedLanguage(), true));
+                retryQuestion == null ? selectedLanguage() : retryLanguage));
+        readButton.setOnClickListener(view -> analyze("", selectedLanguage(), true, null));
+        weatherButton.setOnClickListener(view -> requestWeather("What is the local weather today? Tell me what you can see in the sky.", selectedLanguage()));
         typeButton.setOnClickListener(view -> openQuestionInput());
         repeatButton.setOnClickListener(view -> speak(lastAnswer, lastAnswerLanguage));
         cameraButton.setOnClickListener(view -> enableCamera());
@@ -187,6 +203,10 @@ public class MainActivity extends AppCompatActivity {
         getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
+                if (settingsScreen.getVisibility() == View.VISIBLE) {
+                    closeSettings();
+                    return;
+                }
                 if (capture != null) {
                     if (!busy && !listening) closeCamera();
                     return;
@@ -275,19 +295,17 @@ public class MainActivity extends AppCompatActivity {
             saveName();
             return true;
         });
-        changeNameButton.setOnClickListener(view -> {
-            nameInput.setText(userName);
-            nameSetup.setVisibility(View.VISIBLE);
-            changeNameButton.setVisibility(View.GONE);
-            nameInput.requestFocus();
-            nameInput.selectAll();
-        });
-        clearQuestionsButton.setOnClickListener(view -> new AlertDialog.Builder(this)
-                .setTitle(R.string.clear_questions)
-                .setMessage(R.string.clear_questions_confirmation)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.clear_questions, (dialog, button) -> clearSavedQuestions())
-                .show());
+        setOptions(settingsGender, GENDERS);
+        setOptions(settingsTheme, THEMES);
+        findViewById(R.id.open_settings).setOnClickListener(view -> openSettings());
+        findViewById(R.id.save_settings).setOnClickListener(view -> saveSettings());
+        findViewById(R.id.discard_settings).setOnClickListener(view -> closeSettings());
+        findViewById(R.id.open_date_settings).setOnClickListener(view ->
+                openSystemScreen(new Intent(Settings.ACTION_DATE_SETTINGS)));
+        findViewById(R.id.open_calendar).setOnClickListener(view ->
+                openSystemScreen(new Intent(Intent.ACTION_VIEW, ContentUris.withAppendedId(
+                        CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build(), System.currentTimeMillis()))));
+        applyTheme();
     }
 
     private void saveName() {
@@ -308,39 +326,118 @@ public class MainActivity extends AppCompatActivity {
     private void updateProfile() {
         boolean hasName = !userName.isEmpty();
         nameSetup.setVisibility(hasName ? View.GONE : View.VISIBLE);
-        changeNameButton.setVisibility(hasName ? View.VISIBLE : View.GONE);
-        clearQuestionsButton.setVisibility(hasName ? View.VISIBLE : View.GONE);
         welcomeTitle.setText(hasName ? getString(R.string.welcome_named, userName) : getString(R.string.welcome_title));
     }
 
     private void acceptQuestion(String question, String tag) {
         String text = question.trim();
         if (text.isEmpty()) return;
-        long createdAt = System.currentTimeMillis();
-        worker.execute(() -> {
-            try (QuestionHistory saved = new QuestionHistory(getApplicationContext())) {
-                saved.record(text, createdAt);
-            } catch (SQLiteException error) {
-                showStorageMessage(R.string.question_save_failed);
-            }
-        });
-        analyze(text, tag, false);
+        if (WeatherLocation.isWeatherQuestion(text)) {
+            requestWeather(text, tag);
+        } else {
+            analyze(text, tag, false, null);
+        }
     }
 
-    private void clearSavedQuestions() {
-        worker.execute(() -> {
-            try (QuestionHistory saved = new QuestionHistory(getApplicationContext())) {
-                saved.clearQuestions();
-                showStorageMessage(R.string.questions_cleared);
-            } catch (SQLiteException error) {
-                showStorageMessage(R.string.questions_clear_failed);
-            }
-        });
+    private void setOptions(Spinner spinner, String[] options) {
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinner.setAdapter(adapter);
     }
 
-    private void showStorageMessage(int message) {
-        runOnUiThread(() -> {
-            if (!isDestroyed()) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    private void openSettings() {
+        var preferences = getPreferences(MODE_PRIVATE);
+        settingsName.setText(userName);
+        settingsAge.setText(preferences.getString("profile_age", ""));
+        settingsGender.setSelection(preferences.getInt("profile_gender", 0));
+        settingsTheme.setSelection(preferences.getInt("theme", 0));
+        home.setVisibility(View.GONE);
+        settingsScreen.setVisibility(View.VISIBLE);
+    }
+
+    private void saveSettings() {
+        String name = settingsName.getText().toString().trim();
+        String age = settingsAge.getText().toString().trim();
+        if (name.isEmpty()) {
+            settingsName.setError(getString(R.string.name_required));
+            return;
+        }
+        if (!age.isEmpty() && (!age.matches("[0-9]{1,3}") || Integer.parseInt(age) > 130)) {
+            settingsAge.setError("Enter an age from 0 to 130, or leave it blank.");
+            return;
+        }
+        userName = name;
+        getPreferences(MODE_PRIVATE).edit().putString("user_name", userName)
+                .putString("profile_age", age)
+                .putInt("profile_gender", settingsGender.getSelectedItemPosition())
+                .putInt("theme", settingsTheme.getSelectedItemPosition()).apply();
+        updateProfile();
+        applyTheme();
+        closeSettings();
+    }
+
+    private void applyTheme() {
+        int accent = ACCENTS[getPreferences(MODE_PRIVATE).getInt("theme", 0)];
+        ColorStateList colors = new ColorStateList(new int[][] {{-android.R.attr.state_enabled}, {}},
+                new int[] {ContextCompat.getColor(this, R.color.button_disabled), accent});
+        for (int id : new int[] {R.id.enable_camera, R.id.speak, R.id.save_settings}) {
+            findViewById(id).setBackgroundTintList(colors);
+        }
+        status.setTextColor(accent);
+        ((TextView) findViewById(R.id.home_wordmark)).setTextColor(accent);
+    }
+
+    private void closeSettings() {
+        InputMethodManager keyboard = getSystemService(InputMethodManager.class);
+        if (keyboard != null) keyboard.hideSoftInputFromWindow(settingsName.getWindowToken(), 0);
+        settingsScreen.setVisibility(View.GONE);
+        home.setVisibility(View.VISIBLE);
+        updateControls();
+    }
+
+    private void openSystemScreen(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException error) {
+            new AlertDialog.Builder(this).setMessage("No app is available to open this screen.")
+                    .setPositiveButton(android.R.string.ok, null).show();
+        }
+    }
+
+    private void requestWeather(String question, String tag) {
+        if (capture == null || busy || listening) return;
+        busy = true;
+        weatherQuestion = question;
+        weatherLanguage = tag;
+        updateControls();
+        status.setText("Getting approximate location for the local forecast…");
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED) {
+            continueWeather(true);
+        } else {
+            locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+    }
+
+    private void continueWeather(boolean allowed) {
+        String question = weatherQuestion;
+        String tag = weatherLanguage;
+        weatherQuestion = null;
+        if (question == null || isDestroyed()) return;
+        if (!allowed) {
+            finish("Location permission needed", "Allow approximate location to get your local forecast.", tag);
+            return;
+        }
+        locationLookup = new WeatherLocation(this);
+        locationLookup.find(location -> {
+            if (isDestroyed()) return;
+            locationLookup = null;
+            busy = false;
+            if (location == null) {
+                finish("Location unavailable", "Turn on location services and try Local weather again.", tag);
+            } else {
+                analyze(question, tag, false, location);
+            }
         });
     }
 
@@ -378,14 +475,14 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
-    private void analyze(String question, String tag, boolean offline) {
+    private void analyze(String question, String tag, boolean offline, Location location) {
         if (capture == null || busy || listening) return;
         if (ttsReady) tts.stop();
         busy = true;
         updateControls();
         status.setText("Waiting for the camera…");
         String prompt = question.length() > 500 ? question.substring(0, 500) : question;
-        Runnable request = () -> captureFrame(prompt, tag, offline);
+        Runnable request = () -> captureFrame(prompt, tag, offline, location);
         waitingForPreview = request;
         preview.postDelayed(() -> {
             if (waitingForPreview != request || isDestroyed()) return;
@@ -410,7 +507,7 @@ public class MainActivity extends AppCompatActivity {
         pending.run();
     }
 
-    private void captureFrame(String question, String tag, boolean offline) {
+    private void captureFrame(String question, String tag, boolean offline, Location location) {
         status.setText(offline ? "Capturing text to read on this phone…" : "Capturing a camera frame…");
         if (preview.getDisplay() != null) capture.setTargetRotation(preview.getDisplay().getRotation());
         if (SystemClock.elapsedRealtime() - lastTurnAt > CONTEXT_TIMEOUT_MS) history.clear();
@@ -438,7 +535,7 @@ public class MainActivity extends AppCompatActivity {
                     runOnUiThread(() -> {
                         if (!isDestroyed()) status.setText("Analyzing with Gemini…");
                     });
-                    answerOnline(frame, question, tag, context);
+                    answerOnline(frame, question, tag, context, location);
                 }
             }
 
@@ -449,9 +546,9 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void answerOnline(Bitmap frame, String question, String tag, JSONArray context) {
+    private void answerOnline(Bitmap frame, String question, String tag, JSONArray context, Location location) {
         try {
-            JSONObject result = vision.analyze(frame, question, tag, context);
+            JSONObject result = vision.analyze(frame, question, tag, context, location);
             String spoken = result.getString("spoken_response");
             boolean reAim = "re_aim_needed".equals(result.getString("status"));
             JSONObject turn = new JSONObject().put("q", question).put("a", spoken);
@@ -462,7 +559,8 @@ public class MainActivity extends AppCompatActivity {
                 lastTurnAt = SystemClock.elapsedRealtime();
                 retryQuestion = reAim ? question : null;
                 retryLanguage = tag;
-                finish(reAim ? "Reposition the camera" : "Gemini answer", spoken, tag);
+                finish(reAim ? "Reposition the camera" :
+                        result.has("weather_source") ? getString(R.string.weather_source) : "Gemini answer", spoken, tag);
             });
         } catch (VisionClient.ServiceException error) {
             finishOnUi("Online analysis unavailable", error.getMessage(), tag);
@@ -529,9 +627,11 @@ public class MainActivity extends AppCompatActivity {
         describeButton.setText(retryQuestion == null ? R.string.describe : R.string.try_again);
         readButton.setEnabled(ready);
         typeButton.setEnabled(ready);
+        weatherButton.setEnabled(ready);
         language.setEnabled(!busy && !listening);
         repeatButton.setEnabled(!busy && !listening && !lastAnswer.isEmpty());
         cameraButton.setEnabled(!startingCamera && !userName.isEmpty());
+        findViewById(R.id.open_settings).setEnabled(!startingCamera);
         closeCameraButton.setEnabled(ready);
     }
 
@@ -555,6 +655,7 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (locationLookup != null) locationLookup.cancel();
         waitingForPreview = null;
         worker.shutdown();
         latinReader.close();
