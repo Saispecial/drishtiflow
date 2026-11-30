@@ -1,0 +1,57 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'in.drishtiflow.app'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'in.drishtiflow.app'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}
+
+// Package the same HTML used by the standalone prototype.
+abstract class PackageWebAssets extends DefaultTask {
+    @InputFile
+    abstract RegularFileProperty getIndexFile()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void copyIndex() {
+        def index = outputDirectory.file('www/index.html').get().asFile
+        index.parentFile.mkdirs()
+        index.bytes = indexFile.get().asFile.bytes
+    }
+}
+
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    def webAssets = tasks.register("package${variant.name.capitalize()}WebAssets", PackageWebAssets) {
+        indexFile.set(rootProject.layout.projectDirectory.file('index.html'))
+        outputDirectory.set(layout.buildDirectory.dir("generated/webAssets/${variant.name}"))
+    }
+    variant.sources.assets.addGeneratedSourceDirectory(webAssets, { it.outputDirectory })
+}
