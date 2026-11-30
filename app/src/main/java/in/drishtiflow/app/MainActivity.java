@@ -68,7 +68,7 @@ public class MainActivity extends AppCompatActivity {
     private final ActivityResultLauncher<String> cameraPermission = registerForActivityResult(
             new ActivityResultContracts.RequestPermission(), allowed -> {
                 if (allowed) startCamera();
-                else announce("Camera permission is needed to see what you point at.");
+                else showHomeMessage("Allow camera access to use the camera.");
             });
     private final ActivityResultLauncher<Intent> speechInput = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
@@ -94,6 +94,12 @@ public class MainActivity extends AppCompatActivity {
     private Button typeButton;
     private Button repeatButton;
     private Button cameraButton;
+    private Button closeCameraButton;
+    private View home;
+    private View cameraScreen;
+    private TextView homeMessage;
+    private ProcessCameraProvider cameraProvider;
+    private Preview cameraPreview;
     private ImageCapture capture;
     private TextRecognizer latinReader;
     private TextRecognizer devanagariReader;
@@ -132,6 +138,10 @@ public class MainActivity extends AppCompatActivity {
         typeButton = findViewById(R.id.type);
         repeatButton = findViewById(R.id.repeat);
         cameraButton = findViewById(R.id.enable_camera);
+        closeCameraButton = findViewById(R.id.close_camera);
+        home = findViewById(R.id.welcome_screen);
+        cameraScreen = findViewById(R.id.camera_screen);
+        homeMessage = findViewById(R.id.welcome_message);
 
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, LANGUAGE_NAMES);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
@@ -149,10 +159,20 @@ public class MainActivity extends AppCompatActivity {
         typeButton.setOnClickListener(view -> openQuestionInput());
         repeatButton.setOnClickListener(view -> speak(lastAnswer, lastAnswerLanguage));
         cameraButton.setOnClickListener(view -> enableCamera());
+        closeCameraButton.setOnClickListener(view -> closeCamera());
+        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+            @Override
+            public void handleOnBackPressed() {
+                if (capture != null) {
+                    if (!busy && !listening) closeCamera();
+                    return;
+                }
+                finish();
+            }
+        });
         preview.getPreviewStreamState().observe(this, stateValue -> startWaitingCapture());
 
         updateControls();
-        enableCamera();
     }
 
     private void enableCamera() {
@@ -166,7 +186,7 @@ public class MainActivity extends AppCompatActivity {
     private void startCamera() {
         if (startingCamera || capture != null) return;
         startingCamera = true;
-        status.setText("Starting camera…");
+        showHomeMessage("Starting camera…");
         updateControls();
         var providerFuture = ProcessCameraProvider.getInstance(this);
         providerFuture.addListener(() -> {
@@ -185,15 +205,40 @@ public class MainActivity extends AppCompatActivity {
                                 .build())
                         .build();
                 provider.bindToLifecycle(this, selector, cameraPreview, imageCapture);
+                cameraProvider = provider;
+                this.cameraPreview = cameraPreview;
                 capture = imageCapture;
+                home.setVisibility(View.GONE);
+                cameraScreen.setVisibility(View.VISIBLE);
                 status.setText("Camera on. Point at something and tap Speak.");
             } catch (Exception error) {
-                announce("The camera could not start. Check camera access and try again.");
+                showHomeMessage("The camera could not start. Check camera access and try again.");
             } finally {
                 startingCamera = false;
                 updateControls();
             }
         }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void closeCamera() {
+        if (cameraProvider == null || busy || listening) return;
+        cameraProvider.unbind(cameraPreview, capture);
+        cameraPreview = null;
+        capture = null;
+        history.clear();
+        retryQuestion = null;
+        lastAnswer = "";
+        if (ttsReady) tts.stop();
+        answer.setText("");
+        cameraScreen.setVisibility(View.GONE);
+        home.setVisibility(View.VISIBLE);
+        showHomeMessage(getString(R.string.camera_off));
+        updateControls();
+        cameraButton.requestFocus();
+    }
+
+    private void showHomeMessage(String message) {
+        homeMessage.setText(message);
     }
 
     private void listen() {
@@ -379,7 +424,8 @@ public class MainActivity extends AppCompatActivity {
         typeButton.setEnabled(ready);
         language.setEnabled(!busy && !listening);
         repeatButton.setEnabled(!busy && !listening && !lastAnswer.isEmpty());
-        cameraButton.setVisibility(capture == null && !startingCamera ? View.VISIBLE : View.GONE);
+        cameraButton.setEnabled(!startingCamera);
+        closeCameraButton.setEnabled(ready);
     }
 
     @Override

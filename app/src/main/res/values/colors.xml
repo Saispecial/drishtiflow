@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="screen">#171528</color>
+    <color name="panel">#242139</color>
+    <color name="button_secondary">#393452</color>
+    <color name="button_disabled">#302C46</color>
+    <color name="button_text_disabled">#A49FB8</color>
+    <color name="text_primary">#FAF7FF</color>
+    <color name="text_secondary">#D0C9E2</color>
+    <color name="accent">#B9F4D3</color>
+    <color name="on_accent">#14281F</color>
+</resources>

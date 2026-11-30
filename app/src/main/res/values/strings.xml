@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="app_name">DrishtiFlow</string>
+    <string name="welcome_title">Point, ask, and listen.</string>
+    <string name="welcome_description">Use your camera to identify objects and read labels. Text reading is also available offline.</string>
+    <string name="camera_off">Your camera is off until you open it.</string>
+    <string name="open_camera">Open camera</string>
+    <string name="close_camera">Close camera</string>
+    <string name="speak">Speak</string>
+    <string name="read_offline">Read Text Offline</string>
+    <string name="type_question">Type a question</string>
+    <string name="repeat_answer">Repeat answer</string>
+    <string name="speech_language">Speech language</string>
     <string name="describe">Describe</string>
     <string name="try_again">Try again</string>
 </resources>

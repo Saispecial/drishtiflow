@@ -17,6 +17,6 @@ The app sends the current image, transcribed or typed question, language, and up
 
 Use JDK 17, Android SDK 35, and Gradle 8.9 to build `:app:assembleDebug` from the repository root. Configure the SDK location in your local `local.properties`. Gradle downloads CameraX and bundles the ML Kit text recognition models.
 
-Install the newly built APK from `app/build/outputs/apk/debug/` and allow camera access. Point at an object or label and tap **Speak**, **Type a question**, or **Describe**. The app takes a frame after the question and sends the oriented JPEG to the backend. Android speech recognition and installed text-to-speech voices determine which languages work on the device. The picker includes English (India), Hindi, Telugu, Tamil, Gujarati, Marathi, Malayalam, and Punjabi.
+Install the newly built APK from `app/build/outputs/apk/debug/`. Tap **Open camera** on the welcome screen and allow camera access. Point at an object or label and tap **Speak**, **Type a question**, or **Describe**. The app takes a frame after the question and sends the oriented JPEG to the backend. Tap **Close camera** to return to the welcome screen. Android speech recognition and installed text-to-speech voices determine which languages work on the device. The picker includes English (India), Hindi, Telugu, Tamil, Gujarati, Marathi, Malayalam, and Punjabi.
 
 Tap **Read Text Offline** to transcribe the current frame with bundled ML Kit models without contacting the backend. Choose Hindi or Marathi for Devanagari. Other profiles use the Latin model.
