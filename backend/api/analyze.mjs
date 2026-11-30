@@ -112,16 +112,18 @@ export default {
 
     const { mimeType, image, question, language, history = [] } = input;
     try {
-      const response = await fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
+      const signal = AbortSignal.timeout(18_000);
+      const primaryModel = process.env.GEMINI_MODEL || "gemini-4-hydrogen";
+      const requestAnalysis = model => fetch("https://generativelanguage.googleapis.com/v1beta/interactions", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey,
           "Api-Revision": "2026-05-20"
         },
-        signal: AbortSignal.timeout(18_000),
+        signal,
         body: JSON.stringify({
-          model: process.env.GEMINI_MODEL || "gemini-4-hydrogen",
+          model,
           store: false,
           system_instruction: SYSTEM_INSTRUCTION,
           input: [
@@ -135,7 +137,14 @@ export default {
           }
         })
       });
-      if (response.status === 429) return reply(503, { error: "Live analysis is busy. Please try again." });
+      let response = await requestAnalysis(primaryModel);
+      if (primaryModel === "gemini-4-hydrogen" && [429, 503].includes(response.status)) {
+        await response.body?.cancel();
+        response = await requestAnalysis("gemini-3.5-flash-lite");
+      }
+      if ([429, 503].includes(response.status)) {
+        return reply(503, { error: "Live analysis is busy. Please try again." });
+      }
       if (!response.ok) return reply(502, { error: "Live analysis is temporarily unavailable." });
       const result = await response.json();
       const output = (result.steps || []).findLast(step => step.type === "model_output");
