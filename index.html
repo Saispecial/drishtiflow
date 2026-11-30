@@ -196,7 +196,7 @@
 
       <label class="field">
         DrishtiFlow backend URL
-        <input id="backendUrlInput" type="url" placeholder="https://your-project.vercel.app" autocomplete="url" />
+        <input id="backendUrlInput" type="url" value="https://drishtiflow-backend.vercel.app" autocomplete="url" />
       </label>
       <label class="field">
         DrishtiFlow access code
@@ -278,7 +278,7 @@
 
   try {
     localStorage.removeItem("drishti_gemini_key");
-    els.backendUrlInput.value = localStorage.getItem("drishti_backend_url") || "";
+    els.backendUrlInput.value = localStorage.getItem("drishti_backend_url") || els.backendUrlInput.defaultValue;
   } catch (_) {}
 
   els.backendUrlInput.addEventListener("change", () => {

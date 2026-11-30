@@ -18,6 +18,6 @@ The app sends the current image, typed question, language, and up to four previo
 
 Use JDK 17, Android SDK 35, and Gradle 8.9 to build `:app:assembleDebug` from the repository root. Configure the SDK location in your local `local.properties`. Gradle packages the root `index.html` into the WebView assets.
 
-Install the newly built APK from `app/build/outputs/apk/debug/`. In **Demo & Evidence**, enter the Vercel deployment URL and the pilot access code. Enable **Live Camera**, point at an object or label, and type a question. The Android TTS engine reads the result using its installed voices.
+Install the newly built APK from `app/build/outputs/apk/debug/`. The app defaults to the [DrishtiFlow production backend](https://drishtiflow-backend.vercel.app). In **Demo & Evidence**, enter the pilot access code and change the backend URL if you are using another deployment. Enable **Live Camera**, point at an object or label, and type a question. The Android TTS engine reads the result using its installed voices.
 
 The source currently supports typed input and single-frame analysis. Microphone transcription, automatic follow-up listening, and on-device OCR are open features. The airplane-mode demo uses preset text.
