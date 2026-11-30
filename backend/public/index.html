@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#161426">
+  <meta name="description" content="DrishtiFlow reads labels, describes your surroundings, answers questions about what it sees, and reads text offline.">
+  <title>DrishtiFlow · Camera assistant</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to camera assistant</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="DrishtiFlow home">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <span>DrishtiFlow</span>
+    </a>
+    <button id="settingsOpen" class="quiet" type="button">Settings</button>
+  </header>
+  <main id="main">
+    <section class="intro" aria-labelledby="title">
+      <div>
+        <div class="connection"><span aria-hidden="true"></span><span id="connection">Online</span></div>
+        <h1 id="title">Point, ask,<br>and <em>listen.</em></h1>
+        <p id="welcome">Read a label, identify an object, or ask about the sky. DrishtiFlow speaks the answer aloud.</p>
+      </div>
+      <div class="intro-action">
+        <button type="button" class="primary" id="cameraOpen">Open camera</button>
+        <p id="cameraPrivacy">Your camera stays off until you open it.</p>
+      </div>
+    </section>
+
+    <section class="workspace" aria-label="Camera assistant">
+      <div class="camera-card">
+        <div class="card-header">
+          <div class="state"><span id="cameraDot" aria-hidden="true"></span><span id="cameraState">Camera off</span></div>
+          <div class="camera-buttons">
+            <button type="button" class="quiet" id="cameraSwitch" hidden>Switch camera</button>
+            <button type="button" class="quiet" id="cameraClose" hidden>Close camera</button>
+          </div>
+        </div>
+        <div class="viewfinder">
+          <video id="preview" autoplay playsinline muted hidden></video>
+          <div id="cameraPlaceholder" class="placeholder">
+            <span class="reticle" aria-hidden="true"><i></i></span>
+            <p>Your live preview appears here.</p>
+          </div>
+        </div>
+        <div class="camera-footer">
+          <span>Speech language</span>
+          <select id="language" aria-label="Speech language">
+            <option value="auto">Automatic</option>
+            <option value="en-IN">English (India)</option>
+            <option value="hi-IN" lang="hi">हिन्दी</option>
+            <option value="te-IN" lang="te">తెలుగు</option>
+            <option value="ta-IN" lang="ta">தமிழ்</option>
+            <option value="gu-IN" lang="gu">ગુજરાતી</option>
+            <option value="mr-IN" lang="mr">मराठी</option>
+            <option value="ml-IN" lang="ml">മലയാളം</option>
+            <option value="pa-IN" lang="pa">ਪੰਜਾਬੀ</option>
+          </select>
+        </div>
+      </div>
+      <div class="control-card" aria-label="Assistant controls">
+        <div class="answer-card">
+          <p id="status" role="status" aria-live="polite">Ready when you are</p>
+          <p id="answer" aria-live="polite">Open the camera to ask about what’s in front of you.</p>
+          <p id="source" class="source" hidden>Forecast by <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a></p>
+        </div>
+        <button type="button" id="speak" class="primary" disabled>Speak</button>
+        <div class="actions">
+          <button type="button" id="describe" disabled>Describe</button>
+          <button type="button" id="offline" disabled>Read text offline</button>
+          <button type="button" id="weather" disabled>Local weather</button>
+          <button type="button" id="repeat" disabled>Repeat answer</button>
+        </div>
+        <form id="questionForm" class="ask">
+          <label for="question">Type a question</label>
+          <div><input type="text" id="question" maxlength="500" placeholder="What’s in front of me?" disabled required>
+          <button type="submit" id="ask" disabled>Ask</button></div>
+        </form>
+      </div>
+    </section>
+    <p class="privacy">Online questions send a camera frame and the active request to Gemini. Speak also sends a short voice recording. Your profile stays in this browser.</p>
+  </main>
+  <dialog id="settingsDialog" aria-labelledby="settingsTitle">
+    <form id="settingsForm">
+      <div class="dialog-heading"><h2 id="settingsTitle">Settings</h2><button type="button" class="quiet" id="settingsCancel">Close</button></div>
+      <div class="fields">
+        <label>Your name <input id="name" maxlength="60" autocomplete="off" placeholder="Name used in replies"></label>
+        <label>Age (optional) <input id="age" type="number" min="0" max="130" inputmode="numeric"></label>
+        <label>Gender (optional)
+          <select id="gender"><option value="">Not specified</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>Prefer not to say</option></select>
+        </label>
+        <label>Accent color
+          <select id="theme"><option value="green">Green</option><option value="yellow">Yellow</option><option value="red">Red</option><option value="cyan">Cyan</option></select>
+        </label>
+      </div>
+      <section class="settings-section" aria-labelledby="clockTitle">
+        <h3 id="clockTitle">Date and time</h3>
+        <p id="clock"></p>
+        <label>Calendar <input id="calendar" type="date"></label>
+      </section>
+      <section class="settings-section" aria-labelledby="offlineTitle">
+        <h3 id="offlineTitle">Offline reading</h3>
+        <p>Download the Latin, Hindi, and Marathi reading models once to use camera text reading offline.</p>
+        <button id="prepareOffline" type="button">Prepare offline reading</button>
+        <p id="offlineStatus" role="status"></p>
+      </section>
+      <button type="submit" class="primary">Save settings</button>
+    </form>
+  </dialog>
+  <noscript>This app needs JavaScript to use your camera and read answers.</noscript>
+</body>
+</html>

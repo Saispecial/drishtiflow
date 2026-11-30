@@ -26,3 +26,11 @@ Enter the name the app should use on first launch. **Settings** lets you edit yo
 The app no longer saves question transcripts, recordings, or camera frames. Opening this version deletes the previous release's local question database. Online requests still use the active question, a camera frame, the device clock, and up to four recent turns held in memory.
 
 Ask about local weather or tap **Local weather** while the camera is open. The app requests approximate location for the forecast and sends rounded coordinates only with weather requests. The backend supplies [Open-Meteo](https://open-meteo.com/) conditions and forecasts to Gemini, which can also describe what is visible in the sky. The free Open-Meteo API is intended for non-commercial use.
+
+## Browser app
+
+Open [DrishtiFlow on the web](https://drishtiflow-backend.vercel.app/). Camera and microphone access require HTTPS and browser permission. **Speak** records a short clip and sends it to Gemini for transcription. Browser voice playback uses the speech voices available on the device. Typed questions are available if a microphone is unavailable.
+
+For offline camera text reading, open **Settings** and choose **Prepare offline reading** while online. The browser caches the app and Tesseract models for Latin, Hindi, and Marathi text. The browser profile and theme are local to that browser. Questions, voice clips, and camera frames are not saved in browser storage.
+
+Run `npm ci` and `npm run build` in `backend` to prepare the self-hosted OCR assets. Vercel runs the same build when deploying the web app and API.
