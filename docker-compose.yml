@@ -1,0 +1,8 @@
+services:
+  drishtiflow:
+    build:
+      context: ./backend
+    ports:
+      - "3000:3000"
+    environment:
+      - GEMINI_API_KEY

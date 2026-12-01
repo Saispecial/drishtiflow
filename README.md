@@ -34,3 +34,15 @@ Open [DrishtiFlow on the web](https://drishtiflow-backend.vercel.app/). Camera a
 For offline camera text reading, open **Settings** and choose **Prepare offline reading** while online. The browser caches the app and Tesseract models for Latin, Hindi, and Marathi text. The browser profile and theme are local to that browser. Questions, voice clips, and camera frames are not saved in browser storage.
 
 Run `npm ci` and `npm run build` in `backend` to prepare the self-hosted OCR assets. Vercel runs the same build when deploying the web app and API.
+
+### Run locally with Docker Compose
+
+Install [Docker with the Compose plugin](https://docs.docker.com/compose/install/) (included with Docker Desktop), then run this from the repository root:
+
+```sh
+docker compose up --build
+```
+
+Open [http://localhost:3000](http://localhost:3000). The first build downloads the Node image and OCR packages. The app opens without secrets. Settings, camera preview, and on-device text reading remain available. Online questions, transcription, and weather require a Gemini key and show a configuration message without one.
+
+To enable online features for a local run, set `GEMINI_API_KEY` in your shell before starting Compose. The key is optional and is passed to the running container only. Use `docker compose down` to stop the app. This setup serves the web app locally and is separate from the Android and Vercel builds.
