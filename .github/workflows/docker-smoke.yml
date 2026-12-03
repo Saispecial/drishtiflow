@@ -1,0 +1,35 @@
+name: Docker startup check
+
+on:
+  push:
+    branches: [web/hackathon-preview]
+    paths:
+      - docker-compose.yml
+      - backend/**
+      - .github/workflows/docker-smoke.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  startup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+      - name: Build and start DrishtiFlow without a key
+        run: docker compose up --build --wait --wait-timeout 90
+      - name: Verify the browser entry point and API
+        run: |
+          curl --fail --silent --show-error http://localhost:3000/ > /tmp/drishtiflow.html
+          grep -Fq 'DrishtiFlow · Camera assistant' /tmp/drishtiflow.html
+          grep -Fq 'Open camera' /tmp/drishtiflow.html
+          curl --fail --silent --show-error --head http://localhost:3000/ocr/tesseract-core-lstm.wasm
+          status=$(curl --silent --show-error --output /tmp/drishtiflow-api.json --write-out '%{http_code}' \
+            --header 'Content-Type: application/json' --header 'Origin: http://localhost:3000' \
+            --data '{}' http://localhost:3000/api/analyze)
+          test "$status" = 503
+          jq -e '.code == "not_configured"' /tmp/drishtiflow-api.json
+      - name: Show container logs if startup fails
+        if: failure()
+        run: docker compose logs
